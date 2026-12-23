@@ -120,15 +120,28 @@ let ground=cyl(root,0,-.21,0,42,42,.42,0xeaf6ff,96)
 shade(0,0,5)
 cyl(root,0,.72,0,.39,.48,1.44,0x813926)
 const strands=[]
-function garland(crown,j,r,h){
- const count=88-11*j,vertices=[],wire=[]
+function garland(){
+ const crown=group(root,0,0,0),j=0,count=225,vertices=[],wire=[]
+ function envelope(y,a){
+  let d=0
+  for(let k=0;k<6;k++){
+   const r=2.74-k*.365,h=2.28-k*.094,b=y-.94-k*.96-.065*cos(12*a+k)
+   if(b<-.33||b>h)continue
+   const edge=r*Math.max(1-Math.max(0,b)/h,.894*(h-Math.max(.33,b))/(h-.33))
+   const f=Math.min(1,Math.max(0,(b+.33)/.33))
+   d=Math.max(d,edge*f*f*(3-2*f))
+  }
+  return d
+ }
  for(let i=0;i<count;i++){
-  const a=tau*i/count,b=.53+.105*cos(5*a+j*.86)+.04*sin(2*a)
-  const d=r*.894*(h-b)/(h-.33)+.096
-  const v=new T.Vector3(d*sin(a),b,d*cos(a))
+  const u=i/(count-1),a=u*tau*3.13-1.65,y=1.02+6.05*u+.22*sin(a)
+  let d=0
+  for(let k=-5;k<=5;k++)d=Math.max(d,envelope(y+k*.044,a+k*.14)-.036*Math.abs(k))
+  d+=.095
+  const v=new T.Vector3(d*sin(a),y,d*cos(a))
   vertices.push(...v.toArray());wire.push(v)
  }
- mesh(crown,new T.TubeGeometry(new T.CatmullRomCurve3(wire,true),count*3,.012,5,true),0xffad21,0,0,0,true)
+ mesh(crown,new T.TubeGeometry(new T.CatmullRomCurve3(wire,false),count*3,.014,5,false),0xffb226,0,0,0,true)
  const beads=new T.InstancedMesh(new T.SphereGeometry(.037,8,6),new T.MeshBasicMaterial({fog:false}),count)
  const colors=new T.BufferAttribute(new Float32Array(count*3),3)
  wire.forEach((v,i)=>beads.setMatrixAt(i,new T.Matrix4().makeTranslation(v.x,v.y,v.z)))
@@ -156,7 +169,7 @@ for(let [dy,k,f] of [[0,1,j%2?0x087360:pine],[.18,.92,0x15917a],[.33,.894,0xf2fb
 let m=cyl(crown,0,dy+(h-dy)/2,0,0,r*k,h-dy,f,64),v=m.geometry.attributes.position
 for(let i=0;i<v.count;i++)if(v.getY(i)<0){let u=Math.atan2(v.getX(i),v.getZ(i));v.setY(i,v.getY(i)+.065*cos(12*u+j))}
 m.geometry.computeVertexNormals()}
-garland(crown,j,r,h);let path=[],n=32-j*4
+let path=[],n=32-j*4
 for(let i=0;i<=n*3;i++){
 let u=i*tau/(n*3),b=.24+.14*cos(6*u+j),d=r*(1-b/h)+.07,x=d*sin(u),z=d*cos(u)
 path.push(new T.Vector3(x,b,z))
@@ -166,7 +179,7 @@ if(i%6==0){let o=orb(crown,x*1.045,b-.18,z*1.045,.135,[0xff1838,0xffa713,0x5294e
 }}
 mesh(crown,new T.TubeGeometry(new T.CatmullRomCurve3(path),100,.018,5,false),0xffbf42,0,0,0)
 }
-let shape=new T.Shape()
+garland();let shape=new T.Shape()
 for(let i=0;i<10;i++){let r=i%2?.29:.65;shape[i?'lineTo':'moveTo'](sin(i*pi/5)*r,cos(i*pi/5)*r)}
 let topper=group(root,0,8.05,0)
 const facets=[],tints=[],rim=[]
@@ -651,6 +664,8 @@ dust.visible=snow;if(!pause&&snow){for(let i=1;i<flakes.length;i+=3){flakes[i]-=
 for(let o of scenery){let {x,z}=o.position;o.visible=x*sin(yaw)+z*cos(yaw)<3||v>1.12}
 fly();surprise();snowPlay();renderer.render(scene,cam);requestAnimationFrame(frame)}
 requestAnimationFrame(frame)
+
+
 
 
 
