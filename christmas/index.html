@@ -386,13 +386,29 @@ tongue.rotation.x=-.53
 const outfits=[],forms=['早安搭档','圣诞树装','调皮鬼','圣诞装','白帽大厨','小水手','礼帽绅士','毕业生','小医生','浪花泳圈','森林小熊','长耳兔','红蘑菇','荷塘青蛙','采蜜蜂','星晶守护者','向日葵','早安邮差','小恐龙','旅行摄影师','枫叶狐','铃铛驯鹿','星夜魔法师','太空漫游']
 const grades=['时段限定','常见','稀有','史诗','传说'],rates=[6,8,6.5,5.5,5]
 const grade=i=>i<4||i>=16?0:i<9?1:i<13?2:i<15?3:4
+function drawPool(hour){
+ const eligible=[14,13,12,11,10,9,8,7,6,5,4,hour,16+hour*2,17+hour*2]
+ const fresh=eligible.filter(i=>!(found&(1<<i)))
+ const ids=fresh.length?fresh:eligible
+ const total=ids.reduce((sum,i)=>sum+rates[grade(i)],0)
+ return {ids,total,fresh:fresh.length}
+}
 function drawForm(hour,roll=Math.random()){
- let limit=0
- for(let i=15;i>=4;i--){
-  limit+=rates[grade(i)]
-  if(roll<limit/100)return i
+ if(roll<.05)return 15
+ const {ids,total}=drawPool(hour)
+ let weight=(roll-.05)*total/.95
+ for(const i of ids){
+  weight-=rates[grade(i)]
+  if(weight<0)return i
  }
- return roll<.88?hour:roll<.94?16+hour*2:17+hour*2
+ return ids[ids.length-1]
+}
+function oddsLabel(i,pool){
+ const hour=i<4?i:i>=16?Math.floor((i-16)/2):-1
+ const label=hour<0?grades[grade(i)]:['清晨','白天','黄昏','夜晚'][hour]
+ if(hour>=0&&hour!==mode)return label+'限定'
+ const pct=i===15?5:pool.ids.includes(i)?95*rates[grade(i)]/pool.total:0
+ return pct?label+' · '+Number(pct.toFixed(1))+'%':label+' · 已收集'
 }
 for(let id=4;id<24;id++){
  const h=group(face,0,0,0),b=group(bird,0,0,0)
@@ -774,14 +790,14 @@ function photoFrame(){
 
 function refreshBook(){
  readBook()
- shootBtn.hidden=found!==allForms;let num=0
+ shootBtn.hidden=found!==allForms;let num=0;const pool=drawPool(mode)
  Array.from($('#cards').children).forEach((card,i)=>{
   const active=!!(found&(1<<i));if(active)num++
-  card.dataset.rank=grade(i);card.classList.toggle('locked',!active)
+  card.querySelector("span").textContent=oddsLabel(i,pool);card.dataset.rank=grade(i);card.classList.toggle('locked',!active)
   card.querySelector('b').textContent=active?((combo.gold&(1<<i)?'✦ ':'')+forms[i]):'未解锁'
  })
  $('#total').textContent=num+' / 24'
- book.querySelector('p').textContent=(num===24?'24 位伙伴全部集齐！':'每次开箱独立抽取，可重复。仅当前时段的限定款参与。')+(canSave?'':' 当前进度仅本次有效。')
+ book.querySelector('p').textContent=(num===24?'24 位伙伴全部集齐！':'传说固定 5%，其余优先抽未收集款。当前时段收齐后可切换时段。')+(canSave?'':' 当前进度仅本次有效。')
 }
 function discover(i){
  readBook()
@@ -799,7 +815,7 @@ window.addEventListener('storage',e=>{if(e.key===bookKey&&book.open)refreshBook(
 function knock(){
  if(pause)return
  if(count===3&&t-tap<1.65)return
- resetBird();count=(count+1)%4;tap=t;if(count===3){burst=t;current=drawForm(mode);dress();recordRoll();gild(golden)}
+ resetBird();count=(count+1)%4;tap=t;if(count===3){burst=t;readBook();current=drawForm(mode);dress();recordRoll();gild(golden)}
  toast(['宝箱合上了，再来一次吧！','咚！再敲两下','里面亮了！再敲一下','✦ '+grades[grade(current)]+' · '+forms[current]][count])
  try{
  const ac=ctx|| (knock.audio=knock.audio||new AudioContext());ac.resume()
@@ -1364,6 +1380,7 @@ dust.material.size=.34*Math.min(1.48,Math.max(1,.72*H/W));dust.visible=snow;if(!
 for(let o of scenery){let {x,z}=o.position;o.visible=x*sin(yaw)+z*cos(yaw)<3||v>1.12}
 fly(elapsedFrame);surprise();snowPlay();liveBird(dt);photoFrame();bird.visible=bird.visible&&!flock.visible&&!greeting.visible;renderer.render(scene,cam);requestAnimationFrame(frame)}
 requestAnimationFrame(frame)
+
 
 
 
