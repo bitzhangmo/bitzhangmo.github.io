@@ -121,7 +121,7 @@ shade(0,0,5)
 cyl(root,0,.72,0,.39,.48,1.44,0x813926)
 const strands=[]
 function garland(){
- const crown=group(root,0,0,0),j=0,count=225,vertices=[],wire=[]
+ const crown=group(root,0,0,0),j=0,count=168,vertices=[],wire=[]
  function envelope(y,a){
   let d=0
   for(let k=0;k<6;k++){
@@ -134,9 +134,9 @@ function garland(){
   return d
  }
  for(let i=0;i<count;i++){
-  const u=i/(count-1),a=u*tau*3.13-1.65,y=1.02+6.05*u+.22*sin(a)
+  const u=i/(count-1),a=u*tau*2.04-1.77,y=1.04+6.03*u+.34*sin(a)
   let d=0
-  for(let k=-5;k<=5;k++)d=Math.max(d,envelope(y+k*.044,a+k*.14)-.036*Math.abs(k))
+  for(let k=-5;k<=5;k++)d=Math.max(d,envelope(y+k*.044,a+k*.09)-.036*Math.abs(k))
   d+=.095
   const v=new T.Vector3(d*sin(a),y,d*cos(a))
   vertices.push(...v.toArray());wire.push(v)
@@ -488,6 +488,48 @@ function fly(){
  })
  trail.forEach((m,i)=>{let f=(i*.713+t*.77)%1;m.position.set(-1.14-f*4,-.43+f*sin(i)*.57,f*cos(i)*.62);m.scale.setScalar((1-f)*(.31+.14*sin(i+t*7)))})
 }
+function shapedBurst(kind,x,y,size,age,span){
+ const heart=kind==='heart',n=heart?104:100
+ const palette=heart?['#ff547b','#ff8a9f','#ffb4aa','#fff2dd']:['#ffae40','#ffdc72','#fff29e','#fffbe8']
+ const noise=k=>{const value=sin(k*71.367+32)*4161.4;return value-Math.floor(value)}
+ const decay=Math.max(0,age-1.4),fade=Math.min(1,(2.67-age)*.85)
+ if(fade<=0)return
+ c.save();c.globalCompositeOperation='source-over'
+ const scale=Math.max(.74,Math.min(1.3,span/590))
+ for(let j=0;j<n;j++){
+  const a=j*tau/n,seed=noise(j),w=noise(j+137)
+  let px,py
+  if(heart){
+   px=sin(a)**3
+   py=-(13*cos(a)-5*cos(2*a)-2*cos(3*a)-cos(4*a)+2)/16
+  }else{
+   const phi=a+.09
+   const radius=.51/Math.cos(Math.atan(1.25)-Math.abs((a+pi/5)%(tau/5)-pi/5)*1.65+.16)
+   px=radius*sin(phi);py=-radius*cos(phi)
+  }
+  const speed=3.65+seed*1.8,life=age-.095*w
+  if(life<=0)continue
+  const spread=1-Math.exp(-life*speed),scatter=1+(seed-.5)*.093
+  const dx=px*size*scatter,dy=py*size*scatter
+  const ex=x+dx*spread+(w-.5)*decay*size*.27
+  const ey=y+dy*spread+span*.009*life*life+decay*decay*size*(.1+seed*.31)
+  const intensity=fade*(.54+.46*sin(t*6+j*37)**2)
+  const color=palette[j%3],len=(.26+.58*w)*Math.exp(-age*.87)
+  c.globalAlpha=intensity
+  const streak=c.createLinearGradient(ex-dx*len,ey-dy*len+life*2,ex,ey)
+  streak.addColorStop(0,color+'00');streak.addColorStop(1,color)
+  c.beginPath();c.moveTo(ex-dx*len,ey-dy*len+life*2);c.lineTo(ex,ey);line(streak,scale*(.75+seed))
+  glow(ex,ey,scale*(3+2*w),color+'bb')
+  oval(ex,ey,scale*(.48+seed*.57),scale*(.48+seed*.57),palette[3])
+  if(j%11===1)star(ex,ey,scale*(2+2*sin(t*6+j)**2),4,white)
+  for(let l=0;l<4;l++){
+   const k=noise(j*9+l+342),r=.43+.64*k
+   c.globalAlpha=intensity*(.26+.7*w)*sin(11*t+j+l)**2
+   oval(x+(ex-x)*r+(noise(j+l)-.5)*9,y+(ey-y)*r+life*life*k*3,scale*.94,scale*.94,palette[l])
+  }
+ }
+ c.globalAlpha=fade;glow(x,y,span*.14*Math.exp(-age*3),palette[0]+'bb');c.restore()
+}
 function parade(){
  const time=(t+27)%30-9
  if(time<0||time>9)return
@@ -499,18 +541,14 @@ function parade(){
   const kind=['heart','star','glitter','round','star','glitter'][i]
   const tint=['#ff5088','#ffd338','#8aeaff','#cf93ff','#ffbe47','#ffda79'][i]
   const spread=1-Math.exp(-age*3.9),size=span*(kind==='heart'?.102:.118),fall=span*.012*age*age
+  if(kind==='heart'||kind==='star'){shapedBurst(kind,x,y,size,age,span);continue}
   c.save()
   const fade=Math.min(1,(2.95-age)*.84)
   const total=kind==='glitter'?135:90
   for(let n=0;n<total;n++){
    const a=tau*n/total
    let px,py
-   if(kind==='heart'){
-    px=sin(a)**3;py=-(13*cos(a)-5*cos(2*a)-2*cos(3*a)-cos(4*a)+2)/16
-   }else if(kind==='star'){
-    const k=Math.floor(n/9),u=n/9-k,p=rim[k],q=rim[(k+1)%10]
-    px=(p[0]*(1-u)+q[0]*u)/.735;py=-(p[1]*(1-u)+q[1]*u)/.735
-   }else{
+   {
     const r=.33+.85*sin(n*39)**2;px=r*sin(a);py=r*cos(a)
    }
    const sparkle=kind==='glitter'&&age>.64
@@ -664,6 +702,8 @@ dust.visible=snow;if(!pause&&snow){for(let i=1;i<flakes.length;i+=3){flakes[i]-=
 for(let o of scenery){let {x,z}=o.position;o.visible=x*sin(yaw)+z*cos(yaw)<3||v>1.12}
 fly();surprise();snowPlay();renderer.render(scene,cam);requestAnimationFrame(frame)}
 requestAnimationFrame(frame)
+
+
 
 
 
