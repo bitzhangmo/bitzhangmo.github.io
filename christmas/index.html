@@ -119,6 +119,35 @@ scene.fog=new T.FogExp2(0x557eb0,.033)
 let ground=cyl(root,0,-.21,0,42,42,.42,0xeaf6ff,96)
 shade(0,0,5)
 cyl(root,0,.72,0,.39,.48,1.44,0x813926)
+const strands=[]
+function garland(crown,j,r,h){
+ const count=88-11*j,vertices=[],wire=[]
+ for(let i=0;i<count;i++){
+  const a=tau*i/count,b=.53+.105*cos(5*a+j*.86)+.04*sin(2*a)
+  const d=r*.894*(h-b)/(h-.33)+.096
+  const v=new T.Vector3(d*sin(a),b,d*cos(a))
+  vertices.push(...v.toArray());wire.push(v)
+ }
+ mesh(crown,new T.TubeGeometry(new T.CatmullRomCurve3(wire,true),count*3,.012,5,true),0xffad21,0,0,0,true)
+ const beads=new T.InstancedMesh(new T.SphereGeometry(.037,8,6),new T.MeshBasicMaterial({fog:false}),count)
+ const colors=new T.BufferAttribute(new Float32Array(count*3),3)
+ wire.forEach((v,i)=>beads.setMatrixAt(i,new T.Matrix4().makeTranslation(v.x,v.y,v.z)))
+ const geo=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(vertices,3)).setAttribute('color',colors)
+ crown.add(beads,new T.Points(geo,new T.PointsMaterial({size:1.04,map,vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,fog:false})))
+ strands.push({colors,beads,count})
+}
+const bulbTint=new T.Color()
+function shimmer(){
+ strands.forEach(({colors,beads,count},j)=>{
+  for(let i=0;i<count;i++){
+   const pulse=(.5+.5*cos(3*tau*i/count-2.6*t+j))**5
+   const w=.48*pulse+.52*(.5+.5*sin(t*4+i*17+j))**6
+   colors.setXYZ(i,.36+w,.145+.44*w,.013+.035*w)
+   beads.setColorAt(i,bulbTint.setRGB(1,.54+.46*w,.045+.55*w))
+  }
+  colors.needsUpdate=true;beads.instanceColor.needsUpdate=true
+ })
+}
 seed=88
 for(let j=0;j<6;j++){
 let r=2.74-j*.365,y=.94+j*.96,h=2.28-j*.094
@@ -127,7 +156,7 @@ for(let [dy,k,f] of [[0,1,j%2?0x087360:pine],[.18,.92,0x15917a],[.33,.894,0xf2fb
 let m=cyl(crown,0,dy+(h-dy)/2,0,0,r*k,h-dy,f,64),v=m.geometry.attributes.position
 for(let i=0;i<v.count;i++)if(v.getY(i)<0){let u=Math.atan2(v.getX(i),v.getZ(i));v.setY(i,v.getY(i)+.065*cos(12*u+j))}
 m.geometry.computeVertexNormals()}
-let path=[],n=32-j*4
+garland(crown,j,r,h);let path=[],n=32-j*4
 for(let i=0;i<=n*3;i++){
 let u=i*tau/(n*3),b=.24+.14*cos(6*u+j),d=r*(1-b/h)+.07,x=d*sin(u),z=d*cos(u)
 path.push(new T.Vector3(x,b,z))
@@ -140,8 +169,24 @@ mesh(crown,new T.TubeGeometry(new T.CatmullRomCurve3(path),100,.018,5,false),0xf
 let shape=new T.Shape()
 for(let i=0;i<10;i++){let r=i%2?.29:.65;shape[i?'lineTo':'moveTo'](sin(i*pi/5)*r,cos(i*pi/5)*r)}
 let topper=group(root,0,8.05,0)
-mesh(topper,new T.ExtrudeGeometry(shape,{depth:.16,bevelThickness:.07,bevelSize:.055,bevelSegments:2}),0xffdd54,0,0,-.08,true)
-let shine=halo(topper,0,0,.22,3.4,0xffbd35)
+const facets=[],tints=[],rim=[]
+for(let i=0;i<10;i++){
+ const a=i*pi/5,r=i%2?.325:.735
+ rim.push([r*sin(a),r*cos(a),0])
+}
+for(let side of [1,-1])for(let i=0;i<10;i++){
+ const a=rim[i],b=rim[(i+1)%10]
+ facets.push(0,0,side*.343,...(side>0?b:a),...(side>0?a:b))
+ const tint=new T.Color([0xffdf57,0xffab13,0xfff4a0,0xff9b0e,0xffce30,0xffa21a,0xffe677,0xffb319,0xfff5a4,0xffc42d][i])
+ for(let k=0;k<3;k++)tints.push(...tint.toArray())
+}
+const gem=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(facets,3)).setAttribute('color',new T.Float32BufferAttribute(tints,3))
+gem.computeVertexNormals()
+const jewel=new T.Mesh(gem,new T.MeshStandardMaterial({vertexColors:true,roughness:.28,metalness:.13,emissive:0xff9b03,emissiveIntensity:.2,fog:false}))
+topper.add(jewel,new T.LineSegments(new T.EdgesGeometry(gem),new T.LineBasicMaterial({color:0xffeb84,transparent:true,opacity:.53})))
+const glints=rim.filter((_,i)=>!(i%2)).map(v=>halo(topper,...v,.5,0xffed95))
+const shine=halo(topper,0,0,0,3.4,0xffbd35)
+shine.renderOrder=-2
 put(root,new T.PointLight(0xffb53c,9,5),0,7.95,.5)
 const man=group(root,-3.04,0,1.15),red=0xdf1436,dark=0x152039
 shade(-3,1.15,1.65);man.rotation.y=.32
@@ -430,18 +475,43 @@ function fly(){
  })
  trail.forEach((m,i)=>{let f=(i*.713+t*.77)%1;m.position.set(-1.14-f*4,-.43+f*sin(i)*.57,f*cos(i)*.62);m.scale.setScalar((1-f)*(.31+.14*sin(i+t*7)))})
 }
-function parade(){const sec=(t+27)%30
- if(sec<9||sec>15)return
+function parade(){
+ const time=(t+27)%30-9
+ if(time<0||time>9)return
+ const span=Math.min(H,W)
  for(let i=0;i<6;i++){
- let age=sec-9-i*.69;if(age<0||age>2.15)continue
- let x=W*[.72,.29,.84,.18,.61,.36][i],y=H*(.145+.044*(i%3)),f=['#ffcf56','#ff799a','#7ceaff'][i%3]
- c.save();c.globalAlpha=Math.min(1,(2.15-age)*.76)
- for(let n=0;n<58;n++){
- let u=n*2.4,r=Math.min(H,W)*(.08+.072*sin(n*39)**2),p=1-Math.exp(-age*2.4)
- let dx=r*sin(u),dy=r*cos(u),xx=x+p*dx,yy=y+p*dy+age*age*H*.034
- c.beginPath();c.moveTo(xx-dx*.092,yy-dy*.092-age*4);c.lineTo(xx,yy);line(f,1.6)
- star(xx,yy,2.6+1.6*sin(t*12+n),4,white)}
- glow(x,y,82*Math.exp(-age*3),f+'88');c.restore()}
+  const age=time-i*1.12
+  if(age<0||age>2.95)continue
+  const x=W*[.646,.275,.846,.16,.724,.31][i],y=H*[.145,.218,.241,.265,.198,.193][i]
+  const kind=['heart','star','glitter','round','star','glitter'][i]
+  const tint=['#ff5088','#ffd338','#8aeaff','#cf93ff','#ffbe47','#ffda79'][i]
+  const spread=1-Math.exp(-age*3.9),size=span*(kind==='heart'?.102:.118),fall=span*.012*age*age
+  c.save()
+  const fade=Math.min(1,(2.95-age)*.84)
+  const total=kind==='glitter'?135:90
+  for(let n=0;n<total;n++){
+   const a=tau*n/total
+   let px,py
+   if(kind==='heart'){
+    px=sin(a)**3;py=-(13*cos(a)-5*cos(2*a)-2*cos(3*a)-cos(4*a)+2)/16
+   }else if(kind==='star'){
+    const k=Math.floor(n/9),u=n/9-k,p=rim[k],q=rim[(k+1)%10]
+    px=(p[0]*(1-u)+q[0]*u)/.735;py=-(p[1]*(1-u)+q[1]*u)/.735
+   }else{
+    const r=.33+.85*sin(n*39)**2;px=r*sin(a);py=r*cos(a)
+   }
+   const sparkle=kind==='glitter'&&age>.64
+   const w=(.5+.5*sin(t*(9+n%6)+n*31))**4
+   const drift=Math.max(0,age-1.4)**2
+   const dx=px*size,dy=py*size,xx=x+dx*spread+drift*sin(n)*6,yy=y+dy*spread+fall+drift*cos(n)*7
+   c.globalAlpha=fade*(sparkle?.06+.94*w:.72+.28*w)
+   const len=.38*Math.exp(-age*3.1)+(kind==='round'?.09:.015)
+   c.beginPath();c.moveTo(xx-dx*len,yy-dy*len-age*.7);c.lineTo(xx,yy);line(tint,2)
+   glow(xx,yy,5+w*5,tint+'97')
+   star(xx,yy,sparkle?1+6*w:1.25+w*3,4,white)
+  }
+  c.globalAlpha=fade;glow(x,y,span*.17*Math.exp(-age*3),tint+'aa');c.restore()
+ }
 }
 renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFSoftShadowMap
@@ -572,7 +642,7 @@ hemi.intensity=[1.8,2,1.6,1.25][mode];sun.color.set([0xffdbb5,0xfffafa,0xffb16e,
 sparkle();glitterGeo.attributes.position.needsUpdate=true
 let k=a*a*(3-2*a),v=(.18+tilt)*(1-k)+1.35*k,d=Math.max(20.2,15.4/cam.aspect)*zoom*(1-.18*k),y=3.28-3*k
 cam.position.set(d*cos(v)*sin(yaw),y+d*sin(v),d*cos(v)*cos(yaw));cam.lookAt(0,y,0);world();parade()
-topper.rotation.set(-v,yaw,0,'YXZ');shine.scale.setScalar(3.4+.54*sin(t*3))
+topper.rotation.set(-.18,.34*sin(t*.82),.035*sin(t), 'YXZ');shimmer();glints.forEach((m,i)=>m.scale.setScalar(.24+.69*(.5+.5*cos(t*3+i*2.51))**6));shine.scale.setScalar(3.4+.54*sin(t*3))
 lights.forEach((m,i)=>m.scale.setScalar(.78+.23*sin(i+t*3)))
 man.arm.rotation.z=t-wave<3?-.61+.5*sin(t*10):-1.02
 for(let [m,h] of lids){m.position.y=h+(opened?.68+.08*sin(t*4):0);m.parent.spark.visible=opened}
@@ -581,6 +651,8 @@ dust.visible=snow;if(!pause&&snow){for(let i=1;i<flakes.length;i+=3){flakes[i]-=
 for(let o of scenery){let {x,z}=o.position;o.visible=x*sin(yaw)+z*cos(yaw)<3||v>1.12}
 fly();surprise();snowPlay();renderer.render(scene,cam);requestAnimationFrame(frame)}
 requestAnimationFrame(frame)
+
+
 
 
 
