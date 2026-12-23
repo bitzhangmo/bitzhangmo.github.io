@@ -34,6 +34,12 @@ aside button.fresh:before{content:"";position:absolute;right:0;top:0;background:
 #cards [data-rank="4"]{border-color:#ffbe4d;background:radial-gradient(#94633b,#463454)}
 #cards [data-rank="4"] span{color:#ffdf75}
 @media(max-width:580px){#cards{grid-template-columns:repeat(2,1fr)}#album{padding:14px}}
+#shootBtn{margin:10px auto 0;width:180px;height:36px;background:#ffe3a3;color:#24324b}
+#shootBtn[hidden],#photoBar,.party aside,.party nav,.party header,.party output{display:none}
+.party #photoBar{display:flex;position:fixed;bottom:3%;left:50%;transform:translateX(-50%);gap:12px}
+#photoBar button{background:#132443df;border:1px solid #ffffff75}
+#photoBar button:first-child{background:#ffe4ad;color:#24324b}
+#photoBar button:disabled{opacity:.45}
 </style>
 <canvas></canvas><header><h1>圣诞雪境</h1><small>WINTER WONDERLAND</small></header><nav></nav><aside></aside><section hidden><button id="play">♫　播放八音盒</button>音量　<input aria-label="音量" type="range" value="35"></section><output hidden></output>
 <script>
@@ -139,7 +145,7 @@ let ctx2=tex.getContext('2d'),g=ctx2.createRadialGradient(64,64,0,64,64,64)
 ;['white','#ffffff77','#ffffff18','#ffffff00'].forEach((f,i)=>g.addColorStop([0,.16,.52,1][i],f));ctx2.fillStyle=g;ctx2.fillRect(0,0,128,128)
 let map=new T.CanvasTexture(tex)
 function halo(p,x,y,z,r,color,shadow=false){let m=put(p,new T.Sprite(new T.SpriteMaterial({map,color,transparent:true,depthWrite:false,blending:T.AdditiveBlending})),x,y,z);m.scale.setScalar(r);return m}
-function shade(x,z,w){let m=mesh(root,new T.PlaneGeometry(w*3,w*2),0x213454,x,.015,z,true);m.rotation.x=-pi/2;Object.assign(m.material,{map,transparent:true,opacity:.46,depthWrite:false})}
+function shade(x,z,w){let m=mesh(root,new T.PlaneGeometry(w*3,w*2),0x213454,x,.015,z,true);m.rotation.x=-pi/2;Object.assign(m.material,{map,transparent:true,opacity:.46,depthWrite:false});return m}
 const hemi=put(root,new T.HemisphereLight(0xfffaff,0xb1bfff,1.6),0,1,0),sun=put(root,new T.DirectionalLight(0xffefcf,2),6,10,5)
 scene.fog=new T.FogExp2(0x557eb0,.033)
 let ground=cyl(root,0,-.21,0,42,42,.42,0xeaf6ff,96)
@@ -262,7 +268,7 @@ let hold
 view.style.touchAction='none'
 view.oncontextmenu=e=>e.preventDefault()
 view.onpointerdown=e=>{
- if(!e.isPrimary||e.button!==0)return
+ if(flock.visible||!e.isPrimary||e.button!==0)return
  drag=[e.clientX,e.clientY,yaw,tilt];view.setPointerCapture(e.pointerId)
  hold=setTimeout(()=>{if(drag&&!drag.moved&&!pause){drag.fired=true;throwSnow(drag[0],drag[1])}},460)
 }
@@ -279,11 +285,11 @@ if(!drag||!e.isPrimary)return;clearTimeout(hold);if(drag.fired||drag.moved){drag
 let move=Math.hypot(e.clientX-drag[0],e.clientY-drag[1]);drag=null;if(move>5)return
 $('section').hidden=true;sync()
 let ray=new T.Raycaster();ray.setFromCamera({x:e.clientX/W*2-1,y:1-e.clientY/H*2},cam)
-if(!pause)spray(ray.ray.at(5,new T.Vector3()),false);let item=ray.intersectObjects([man,topper,gifts,chest,bird],true).find(hit=>{for(let m=hit.object;m;m=m.parent)if(!m.visible)return false;return true});if(!item)return
+lastTouch=t;if(!pause)spray(ray.ray.at(5,new T.Vector3()),false);let item=ray.intersectObjects([man,topper,gifts,chest,bird],true).find(hit=>{for(let m=hit.object;m;m=m.parent)if(!m.visible)return false;return true});if(!item){followGround(ray);return}
 let p=item.object;while(p.parent!==root)p=p.parent
 if(p===topper){burst=t;toast('✨ 愿你的心愿都能实现')}
-if(p===chest||p===bird)knock();if(p===man){wave=t;toast('☃ 雪人向你挥了挥手！')}
-if(p===gifts){opened=!opened;toast(opened?'🎁 收到一份星光！':'礼物又藏好了')}}
+if(p===bird&&action!=='idle'){interruptBird();toast('🐧 我来啦！')}else if(p===chest||p===bird)knock();if(p===man){wave=t;toast('☃ 雪人向你挥了挥手！')}
+if(p===gifts){interruptBird();opened=!opened;toast(opened?'🎁 收到一份星光！':'礼物又藏好了')}}
 const chest=group(root,-.72,0,2.55),gold=0xffbd36,wood=0x953920
 shade(-.72,2.55,1.38)
 block(chest,0,.32,0,1.38,.64,.91,wood)
@@ -332,7 +338,7 @@ for(let i of [-1,1]){
  let wing=group(bird,i*.354,1.39,0);wings.push(wing)
  clay(wing,0,-.397,0,.102,.472,.138,black)
 }
-shade(.82,2.95,.69)
+const birdShade=shade(.82,2.95,.69)
 let count=0,tap=-10
 const baby=group(face,0,.48,0),ice=0xa5e5ff
 clay(baby,0,.12,0,.33,.31,.31,0xfff8eb)
@@ -542,6 +548,153 @@ function readBook(){
  try{found|=Number(localStorage.getItem(bookKey))&0xffffff}catch{canSave=false}
 }
 readBook()
+const flock=group(root,0,0,0),paradeBirds=[]
+flock.visible=false
+function cachePenguin(model){
+ // Keep only the costume worn in this portrait.
+ function trimModel(m){
+  for(const item of [...m.children]){
+   if(!item.visible)m.remove(item)
+   else trimModel(item)
+  }
+ }
+ trimModel(model)
+ model.traverse(m=>{if(m.material){m.material=m.material.clone();m.material.fog=false}})
+ flock.add(model);paradeBirds.push(model)
+}
+const memoryKey='winter.pingu.combo',allForms=0xffffff
+let goldTap=-99;let combo={id:-1,n:0,gold:0},golden=false,partyAt=Infinity,partyStart=-1,photoReady=false
+try{Object.assign(combo,JSON.parse(localStorage.getItem(memoryKey)||'{}'))}catch{}
+function recordRoll(){
+ combo.n=combo.id===current?combo.n+1:1
+ combo.id=current
+ golden=combo.n>=3
+ if(golden){combo.gold|=1<<current;combo.n=0}
+ try{localStorage.setItem(memoryKey,JSON.stringify(combo))}catch{}
+}
+const goldPaint=new T.MeshStandardMaterial({color:0xffbf21,metalness:.35,roughness:.27,emissive:0x9d5204,emissiveIntensity:.63})
+const painted=[bodyCore,head,tummy,...wings.map(w=>w.children[0])]
+const normalPaint=painted.map(p=>p.material)
+function gild(on){
+ painted.forEach((p,i)=>p.material=on?goldPaint:normalPaint[i])
+}
+const prize=gifts.children[2],home=prize.position.clone(),giftAngle=prize.rotation.y
+let px=.82,pz=2.95,action='idle',lastTouch=0,pace=0,step=0,facing=0,carrying=false,counterAt=-10
+const feet=bird.children.filter(m=>m.isMesh&&Math.abs(m.position.y-.082)<.001)
+const prints=Array.from({length:36},()=>{
+ const m=clay(root,0,.013,0,.105,.013,.19,0x6486ad)
+ m.material.transparent=true;m.material.depthWrite=false;m.visible=false;m.when=-99;return m
+})
+const targetPos=new T.Vector3()
+const snooze=Array.from({length:3},()=>{
+ const art=document.createElement('canvas');art.width=art.height=96
+ const pen=art.getContext('2d');pen.font='bold 70px Georgia'
+ pen.fillStyle='white';pen.shadowColor='#245290';pen.shadowBlur=8;pen.fillText('Z',20,73)
+ return put(root,new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(art),transparent:true,depthWrite:false})),0,0,0)
+})
+const retaliation=orb(root,0,0,0,.16,0xffffff)
+retaliation.material.emissive.set(0x6889ac);retaliation.visible=false
+const counterStart=new T.Vector3()
+function putBack(){
+ carrying=false;prize.position.copy(home);prize.rotation.y=giftAngle;prize.scale.setScalar(1)
+}
+function interruptBird(){
+ putBack();action='idle';lastTouch=t;counterAt=-10;retaliation.visible=false
+}
+function resetBird(){
+ interruptBird();px=.82;pz=2.95;facing=pace=step=0;penguinHit=-10
+ golden=false;gild(false)
+}
+function walkTo(x,z,state){
+ targetPos.set(x,0,z);action=state
+}
+function followGround(ray){
+ if(count!==3||t-tap<1.42||pause||flock.visible)return
+ const aim=ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),new T.Vector3())
+ if(!aim||aim.length()<1.5)return
+ aim.clampLength(2.55,7.2);if(aim.z>1.2&&aim.z<3.35&&aim.x>1.12&&aim.x<4.2)aim.z=3.45
+ interruptBird();walkTo(aim.x,aim.z,'follow')
+}
+function reply(){
+ if(count!==3)return
+ interruptBird();action='counter';counterAt=t;penguinHit=t
+ toast('❄ Pingu 要还手啦！')
+}
+function liveBird(delta){
+ const active=count===3&&t-tap>=1.42&&!flock.visible
+ const dt=pause?0:delta
+ for(const m of prints){m.visible=t-m.when<9&&!flock.visible;m.material.opacity=.54*Math.min(1,(9-t+m.when)/3)}
+ for(const m of snooze)m.visible=false
+ feet.forEach(f=>f.position.y=.082)
+ birdShade.visible=bird.visible&&!flock.visible
+ birdShade.position.set(px,.015,pz)
+ if(!active){wings.forEach(w=>w.rotation.x=0);return}
+ if(action==='idle'&&t-lastTouch>12&&!book.open){
+  opened=false;walkTo(3.36,3.17,'sneak')
+ }
+ if(t-lastTouch>32&&action!=='sleep'&&action!=='nest'&&!book.open){
+  putBack();walkTo(-1.86,2.65,'nest')
+ }
+ if(['follow','sneak','escape','nest'].includes(action)){
+  let dx=targetPos.x-px,dz=targetPos.z-pz
+  const distance=Math.hypot(dx,dz)
+  if(distance<.055){
+   if(action==='sneak'){carrying=true;walkTo(-2.2,4.06,'escape');toast('🎁 嘘，Pingu 抱走了一份礼物！')}
+   else if(action==='escape')action='hide'
+   else if(action==='nest')action='sleep'
+   else{action='idle';lastTouch=t}
+  }else{
+   const angle=Math.atan2(px,pz),diff=Math.atan2(sin(Math.atan2(targetPos.x,targetPos.z)-angle),cos(Math.atan2(targetPos.x,targetPos.z)-angle))
+   if(Math.abs(diff)>1.12){
+    const turn=angle+Math.sign(diff)*.61
+    dx=3.65*sin(turn)-px;dz=3.65*cos(turn)-pz
+   }
+   const length=Math.min(distance,dt*(carrying?1.38:1.85))
+   facing=Math.atan2(dx,dz)
+   px+=length*sin(facing);pz+=length*cos(facing);pace+=length*7.8
+   bird.rotation.z=.175*sin(pace);bird.position.y=.094*Math.abs(sin(pace))
+   feet.forEach((f,i)=>f.position.y+=Math.max(0,sin(pace+i*pi))*.13)
+   if(pace>(step+1)*pi){
+    const m=prints[step%prints.length],w=step%2?.19:-.19
+    m.position.set(px+w*cos(facing)-.27*sin(facing),.022,pz-w*sin(facing)-.27*cos(facing))
+    m.rotation.y=facing;m.when=t;step++
+   }
+  }
+ }else facing+=Math.atan2(sin(yaw-facing),cos(yaw-facing))*Math.min(1,dt*5)
+ bird.position.x=px;bird.position.z=pz;bird.rotation.y+=facing
+ if(carrying){
+  prize.scale.setScalar(.73);prize.rotation.y=facing
+  prize.position.set(px+.64*sin(facing)-gifts.position.x,.5+bird.position.y,pz+.64*cos(facing)-gifts.position.z)
+  wings.forEach((w,i)=>{w.rotation.z=(i?1:-1)*.24;w.rotation.x=-.92})
+ }else wings.forEach(w=>w.rotation.x=0)
+ if(action==='sleep'){
+  bird.position.y=.015+.021*sin(t*2.5);bird.rotation.z=-.19;face.rotation.x=.39+.07*sin(t*2.5)
+  eyes.forEach(o=>o.eye.scale.y=.065)
+  snooze.forEach((m,i)=>{let k=(t*.5+i/3)%1;m.visible=true;m.position.set(px+.32+k*.49,2.21+k*.91,pz+.69);m.scale.setScalar(.24+.28*k);m.material.opacity=sin(pi*k)})
+ }
+ if(action==='counter'){
+  const age=t-counterAt
+  if(age>.7&&age<1.45){
+   const u=(age-.7)/.75
+   counterStart.set(px+.56*cos(yaw),1.22+bird.position.y+.42*u,pz-.56*sin(yaw))
+   retaliation.visible=true;retaliation.position.copy(counterStart);retaliation.scale.setScalar(.16*Math.sqrt(u))
+   wings[1].rotation.z=1.15+u*.92
+  }else if(age>=1.45){
+   const u=Math.min(1,(age-1.45)/.79)
+   if(!retaliation.visible)counterStart.set(px,1.57,pz)
+   retaliation.visible=true;retaliation.scale.setScalar(.16)
+   const end=cam.getWorldDirection(new T.Vector3()).multiplyScalar(1.13).add(cam.position)
+   retaliation.position.lerpVectors(counterStart,end,u);retaliation.position.y+=4.5*u*(1-u)
+   wings[1].rotation.z=.49
+   if(u===1){retaliation.visible=false;snowThump();spray(end,true);action='idle';lastTouch=t}
+  }
+ }
+ if(golden){
+  goldPaint.emissiveIntensity=.65+.23*sin(t*6)
+  goldLights.forEach((m,i)=>{let a=t*2+i*2.4;m.position.set(.8*sin(a),1.25+cos(a*1.5+i),.8*cos(a));m.scale.setScalar(.32+.21*sin(a*4))})
+ }
+}
+
 function portraits(){
  const studio=new T.Scene(),lens=new T.OrthographicCamera(-1.59,1.59,1.59,-1.59,.1,20)
  lens.position.set(.82,2,6);lens.lookAt(0,1.37,0)
@@ -559,18 +712,56 @@ function portraits(){
   studio.add(model);renderer.render(studio,lens)
   const card=document.createElement('div')
   card.innerHTML='<span>'+(['清晨','白天','黄昏','夜晚'][mode>=16?Math.floor((mode-16)/2):mode]||grades[grade(mode)])+' · '+rates[grade(mode)]+'%'+'</span><img alt="" src="'+view.toDataURL('image/png')+'"><b></b>'
-  $('#cards').append(card);studio.remove(model)
+  $('#cards').append(card);studio.remove(model);cachePenguin(model)
  }
  mode=initial;dress()
 }
 portraits()
+const goldLights=Array.from({length:12},()=>halo(bird,0,0,0,.35,0xffc32a))
+const shootBtn=document.createElement('button')
+shootBtn.textContent='📷 企鹅大合照';shootBtn.id='shootBtn';book.append(shootBtn)
+const photoBar=document.createElement('div')
+photoBar.id='photoBar';photoBar.innerHTML='<button>保存合照</button><button>返回雪境</button>'
+document.body.append(photoBar)
+function beginParty(){
+ book.close();interruptBird();partyAt=Infinity;partyStart=t;flock.visible=true;photoReady=false
+ pause=false;sync();document.body.classList.add('party');$('output').hidden=true;$('section').hidden=true
+ photoBar.firstChild.disabled=true
+}
+shootBtn.onclick=beginParty
+photoBar.lastChild.onclick=()=>{flock.visible=false;document.body.classList.remove('party');lastTouch=t}
+photoBar.firstChild.onclick=()=>{
+ renderer.render(scene,cam)
+ const pic=document.createElement('canvas');pic.width=view.width;pic.height=view.height
+ const pen=pic.getContext('2d');pen.drawImage(cv,0,0,pic.width,pic.height);pen.drawImage(view,0,0)
+ const link=document.createElement('a');link.download='Pingu-24.png';link.href=pic.toDataURL();link.click()
+}
+function photoFrame(){
+ if(t>=partyAt&&!book.open)beginParty()
+ if(!flock.visible)return
+ const elapsed=t-partyStart
+ const rows=W/H<.93?3:2,cols=24/rows
+ const dist=Math.max(23.5,(rows===3?14:21)/cam.aspect)
+ cam.position.set(0,4.05+dist*.31,dist);cam.lookAt(0,3.35,0)
+ paradeBirds.forEach((m,i)=>{
+  const row=Math.floor(i/cols),column=i%cols,side=column-(cols-1)/2
+  const f=Math.min(1,Math.max(0,(elapsed-.05*(i%8))/2.1)),run=1-f
+  const x=side*.838
+  m.scale.setScalar(.49)
+  m.position.set(x+Math.sign(side)*run*run*11,.17*run*Math.abs(sin(elapsed*15+i)),3.8+row*1.63-.027*x*x+run*1.5)
+  m.rotation.y=-.045*x-Math.sign(side)*run*1.36
+  m.rotation.z=sin(elapsed*(run?13:2.2)+i*1.2)*(.06+.14*run)
+ })
+ if(elapsed>2.55&&!photoReady){burst=t;photoReady=true;photoBar.firstChild.disabled=false}
+}
+
 function refreshBook(){
  readBook()
- let num=0
+ shootBtn.hidden=found!==allForms;let num=0
  Array.from($('#cards').children).forEach((card,i)=>{
   const active=!!(found&(1<<i));if(active)num++
   card.dataset.rank=grade(i);card.classList.toggle('locked',!active)
-  card.querySelector('b').textContent=active?forms[i]:'未解锁'
+  card.querySelector('b').textContent=active?((combo.gold&(1<<i)?'✦ ':'')+forms[i]):'未解锁'
  })
  $('#total').textContent=num+' / 24'
  book.querySelector('p').textContent=(num===24?'24 位伙伴全部集齐！':'每次开箱独立抽取，可重复。仅当前时段的限定款参与。')+(canSave?'':' 当前进度仅本次有效。')
@@ -578,7 +769,7 @@ function refreshBook(){
 function discover(i){
  readBook()
  if(found&(1<<i))return
- found|=1<<i
+ found|=1<<i;if(found===allForms)partyAt=t+2.25
  try{localStorage.setItem(bookKey,String(found))}catch{canSave=false}
  bookBtn.classList.add('fresh')
  if(book.open)refreshBook()
@@ -591,7 +782,7 @@ window.addEventListener('storage',e=>{if(e.key===bookKey&&book.open)refreshBook(
 function knock(){
  if(pause)return
  if(count===3&&t-tap<1.65)return
- count=(count+1)%4;tap=t;if(count===3){burst=t;current=drawForm(mode);dress()}
+ resetBird();count=(count+1)%4;tap=t;if(count===3){burst=t;current=drawForm(mode);dress();recordRoll();gild(golden)}
  toast(['宝箱合上了，再来一次吧！','咚！再敲两下','里面亮了！再敲一下','✦ '+grades[grade(current)]+' · '+forms[current]][count])
  try{
  const ac=ctx|| (knock.audio=knock.audio||new AudioContext());ac.resume()
@@ -613,7 +804,7 @@ function knock(){
  })
  }catch{}
 }
-function surprise(){if(mode!==lastHour){lastHour=mode;count=0;tap=-10;burst=-10;current=mode;$('output').hidden=true}dress()
+function surprise(){goldLights.forEach(m=>m.visible=golden);if(mode!==lastHour){lastHour=mode;resetBird();count=0;tap=-10;burst=-10;current=mode;$('output').hidden=true}dress()
  let elapsed=t-tap,open=count===3,u=Math.min(1,Math.max(0,(elapsed-.18)/1.24))
  chest.rotation.z=open?0:.12*sin(elapsed*35)*Math.exp(-elapsed*6)
  hinge.rotation.x=open?-1.95*Math.min(1,elapsed*3.6):0
@@ -622,7 +813,7 @@ function surprise(){if(mode!==lastHour){lastHour=mode;count=0;tap=-10;burst=-10;
  const look=u<1?0:Math.sin(t*1.7)*.12
  face.rotation.y=look;face.rotation.x=u<1?-.25*sin(pi*u):-.09+.054*sin(t*3)
  eyes.forEach(({eye,pupil})=>{eye.scale.y=blink;pupil.position.x=look*.062;pupil.position.y=u<1?.009:-.004})
- face.rotation.z=-.085+.12*sin(t*2.1);beak.scale.y=.122+(elapsed>.22&&elapsed<1.28?.054*Math.sin((elapsed-.22)*pi/1.06):0);tongue.rotation.z=.19*sin(t*9);baby.rotation.z=.16*sin(t*3);bird.visible=open&&u>0;if(open&&u>.18&&!(found&(1<<current)))discover(current)
+ face.rotation.z=-.085+.12*sin(t*2.1);beak.scale.y=.122+(elapsed>.22&&elapsed<1.28?.054*Math.sin((elapsed-.22)*pi/1.06):0);tongue.rotation.z=.19*sin(t*9);baby.rotation.z=.16*sin(t*3);bird.visible=open&&u>0;if(open&&u>.18&&!(found&(1<<current)))discover(current);if(golden&&open&&u>.18&&tap!==goldTap){goldTap=tap;burst=t;toast("✨ 连续三次同款 · 闪金"+forms[current])}
  bird.position.set(-.72+1.54*u,.68*(1-u)+7.3*u*(1-u)+(u===1?.07*Math.abs(sin(t*4)):0),2.55+.4*u)
  bird.scale.setScalar(Math.min(1,.12+u*3))
  bird.rotation.z=u===1?.1*sin(t*4):-.24*sin(pi*u)
@@ -906,7 +1097,7 @@ function snowPlay(){
  if(hit){
  let actor=hit.object;while(actor.parent!==root)actor=actor.parent
  if(actor===man){snowHit=t;toast('☃ 哎呀，帽子歪了！')}
- if(actor===bird){penguinHit=t;toast('🐧 Pingu 抖掉了雪花！')}
+ if(actor===bird)reply()
  }
  for(const part of trail){root.remove(part);part.material.dispose()}snowThump();spray(hit?hit.point:next,true);root.remove(m);m.material.dispose();shots.splice(i,1)
  }}
@@ -943,7 +1134,7 @@ for(let [m,h] of lids){m.position.y=h+(opened?.68+.08*sin(t*4):0);m.parent.spark
 sparks.forEach((m,i)=>{let b=t-burst;m.visible=b<2;if(m.visible)m.position.set(4*b*sin(i*7),8+b*(3+2*cos(i))-3*b*b,4*b*cos(i*7))})
 dust.material.size=.34*Math.min(1.48,Math.max(1,.72*H/W));dust.visible=snow;if(!pause&&snow){for(let i=1;i<flakes.length;i+=3){flakes[i]-=dt*(1+i%7*.19);if(flakes[i]<0)flakes[i]+=16}geo.attributes.position.needsUpdate=true;dust.position.x=sin(t*.65)}
 for(let o of scenery){let {x,z}=o.position;o.visible=x*sin(yaw)+z*cos(yaw)<3||v>1.12}
-fly();surprise();snowPlay();renderer.render(scene,cam);requestAnimationFrame(frame)}
+fly();surprise();snowPlay();liveBird(dt);photoFrame();bird.visible=bird.visible&&!flock.visible;renderer.render(scene,cam);requestAnimationFrame(frame)}
 requestAnimationFrame(frame)
 
 
@@ -982,7 +1173,10 @@ requestAnimationFrame(frame)
 
 
 
+
+
 </script></html>
+
 
 
 
