@@ -51,7 +51,8 @@ aside button.fresh:before{content:"";position:absolute;right:0;top:0;background:
 #cardEnd{position:absolute;bottom:6%;width:132px;left:50%;transform:translateX(-50%)}
 #cardEnd[hidden],.greeting aside,.greeting nav,.greeting header,.greeting output{display:none}
 @media(max-height:650px){aside{gap:6px}aside button{width:35px;height:35px}}
-@media(max-height:370px){aside{display:grid;grid-template-columns:1fr 1fr}}</style>
+@media(max-height:370px){aside{display:grid;grid-template-columns:1fr 1fr}}#sleighSight{position:fixed;pointer-events:none;transform:translate(-50%,-50%);width:44px;height:44px;border:2px solid #ffe78c;border-radius:50%;box-shadow:0 0 0 4px #182c5844,0 0 13px #ffd13c;z-index:3}
+#sleighSight span{position:absolute;top:51px;left:50%;transform:translateX(-50%);background:#172849eb;color:#ffedaa;font-size:12px;white-space:nowrap;border-radius:15px;padding:4px 9px}</style>
 <canvas></canvas><header><h1>圣诞雪境</h1><small>WINTER WONDERLAND</small></header><nav></nav><aside></aside><section hidden><button id="play">♫　播放八音盒</button>音量　<input aria-label="音量" type="range" value="35"></section><output hidden></output>
 <script>
 const $=s=>document.querySelector(s),cv=$('canvas'),c=cv.getContext('2d'),pi=Math.PI,tau=2*pi,{sin,cos}=Math
@@ -280,13 +281,13 @@ view.style.touchAction='none'
 view.oncontextmenu=e=>e.preventDefault()
 view.onpointerdown=e=>{
  if(greeting.visible||flock.visible||!e.isPrimary||e.button!==0)return
- drag=[e.clientX,e.clientY,yaw,tilt];drag.santa=flight.visible&&!!aimAt(drag,flight);view.setPointerCapture(e.pointerId)
- hold=setTimeout(()=>{if(drag&&!drag.moved&&!pause){drag.fired=true;if(mode===3&&aimAt(drag,topper)){northern=t;secret(2);toast('✦ 北极光出现了')}else throwSnow(drag[0],drag[1],drag.santa)}},460)
+ drag=[e.clientX,e.clientY,yaw,tilt];drag.santa=nearSleigh(drag);view.setPointerCapture(e.pointerId)
+ hold=setTimeout(()=>{if(drag&&!drag.moved&&!pause){drag.fired=true;if(!drag.santa&&mode===3&&aimAt(drag,topper)){northern=t;secret(2);toast('✦ 北极光出现了')}else throwSnow(drag[0],drag[1],drag.santa)}},460)
 }
 view.onpointercancel=view.onlostpointercapture=()=>{clearTimeout(hold);drag=null}
 view.onpointermove=e=>{if(drag&&e.isPrimary&&!drag.fired){
  const dx=e.clientX-drag[0],dy=e.clientY-drag[1]
- if(Math.hypot(dx,dy)>6)drag.moved=true
+ if(Math.hypot(dx,dy)>(drag.santa?16:7))drag.moved=true
  if(drag.moved){clearTimeout(hold);yaw=drag[2]-dx*.009;tilt=Math.min(.8,Math.max(-.11,drag[3]+dy*.005))}
 }}
 view.onwheel=e=>zoom=Math.min(1.55,Math.max(.68,zoom+e.deltaY*.001))
@@ -920,14 +921,42 @@ for(let z of [-.29,.29])rail(flight,trim,.023,[.67,.57,z],[1.58,.141,z],[3.14,.6
 flight.scale.setScalar(.67)
 flight.traverse(m=>{if(m.material)m.material.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>','gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,0.36);')}})
 const trail=Array.from({length:44},()=>halo(flight,0,0,0,.28,0xffce44))
-function fly(){
+const sight=document.createElement('div')
+sight.id='sleighSight'
+sight.innerHTML='<span>已锁定</span>'
+document.body.append(sight)
+function screenPoint(obj){
+ const v=obj.getWorldPosition(new T.Vector3()).project(cam)
+ return {x:(v.x+1)*W/2,y:(1-v.y)*H/2,z:v.z}
+}
+function nearSleigh([x,y]){
+ if(!flight.visible||pause)return false
+ const s=screenPoint(santaHead),d=screenPoint(team[1].deer)
+ if(Math.abs(s.z)>1||Math.abs(d.z)>1)return false
+ const dx=d.x-s.x,dy=d.y-s.y
+ const f=Math.min(1,Math.max(0,((x-s.x)*dx+(y-s.y)*dy)/(dx*dx+dy*dy||1)))
+ const margin=Math.max(W<650?52:44,Math.min(80,Math.hypot(dx,dy)*.46))
+ return Math.hypot(x-s.x-f*dx,y-s.y-f*dy)<margin
+}
+let lag=0
+function fly(delta){
  const phase=(t+27)%30
- flight.visible=phase<9
+ const aiming=drag&&!drag.fired&&!drag.moved&&!pause
+ if(aiming&&!drag.santa)drag.santa=nearSleigh(drag)
+ const locked=(aiming&&drag.santa)||shots.some(s=>s.track)
+ lag=phase<.1?0:Math.min(1.45,Math.max(0,lag+(pause?0:delta)*(locked?.89:-.85)))
+ flight.visible=phase-lag<9
+ sight.hidden=!locked||!flight.visible
  if(!flight.visible)return
- const u=phase/9,range=Math.max(12,12.6*W/H)
+ const u=Math.max(0,phase-lag)/9,range=Math.max(12,12.6*W/H)
  flight.scale.x=holiday===4?-.67:.67;flight.position.set((holiday===4?-1:1)*(-range-4.5+(2*range+6)*u),8.68+.31*sin(u*tau*2),-16+1.6*sin(u*tau))
  flight.rotation.y=-.38*cos(u*tau)
  const wobble=Math.max(0,1-(t-fallAt)/1.65);flight.rotation.z=.047*cos(t*2)+wobble*.41*sin(12*(t-fallAt));flight.position.y-=wobble*2.4*sin(pi*wobble)
+ if(locked){
+  const p=screenPoint(santaHead)
+  sight.style.left=Math.max(26,Math.min(W-26,p.x))+'px'
+  sight.style.top=Math.max(26,Math.min(H-26,p.y))+'px'
+ }
  mitten.rotation.z=-.58+.4*sin(t*7)
  santaHead.rotation.y=.21*sin(t*3)
  team.forEach(({deer,legs},j)=>{
@@ -1056,13 +1085,13 @@ function throwSnow(x,y,track=false){stats.shots++;remember()
  ray.setFromCamera({x:x/W*2-1,y:1-y/H*2},cam)
  const start=ray.ray.at(3.6,new T.Vector3())
  const aimed=ray.intersectObjects(solid,false).find(validHit)
- const target=aimed?aimed.point.clone():new T.Vector3(0,Math.max(1,Math.min(7,8*(1-y/H))),0)
+ const target=track?santaHead.getWorldPosition(new T.Vector3()):aimed?aimed.point.clone():y<H*.48?ray.ray.at(32,new T.Vector3()):new T.Vector3(0,Math.max(1,8*(1-y/H)),0)
  const m=orb(root,0,0,0,.16,0xf4fdff)
  m.castShadow=true;m.position.copy(start);m.material.emissive.set(0x62718a)
   m.scale.setScalar(.001)
  const bend=new T.Vector3((x<W/2?1:-1)*.052,y<H*.32?-.092:.115,0).applyQuaternion(cam.quaternion)
  const trail=Array.from({length:24},(_,i)=>halo(root,start.x,start.y,start.z,.001,i%2?0x83dfff:0xffffff))
- shots.push({track,start,target,m,born:t,bend,trail})
+ if(track)bend.multiplyScalar(.24);shots.push({track,start,target,m,born:t,bend,trail})
 }
 function validHit(hit){
  for(let m=hit.object;m;m=m.parent)if(!m.visible)return false
@@ -1091,8 +1120,8 @@ function snowThump(){
 }
 function snowPlay(){
  for(let i=shots.length-1;i>=0;i--){
- const {start,target,m,born,bend,trail,track}=shots[i],age=t-born,u=Math.min(1,Math.max(0,(age-.23)/1.04))
- const charge=Math.min(1,age/.23)
+ const {start,target,m,born,bend,trail,track}=shots[i],age=t-born,u=Math.min(1,Math.max(0,track?(age-.12)/.6:(age-.23)/1.04))
+ const charge=Math.min(1,age/(track?.12:.23))
  m.scale.setScalar(.126*charge+u*.164)
  if(track&&flight.visible)santaHead.getWorldPosition(target);function path(f){
  const point=start.clone().lerp(target,f)
@@ -1333,7 +1362,7 @@ for(let [m,h] of lids){m.position.y=h+(opened?.68+.08*sin(t*4):0);m.parent.spark
 sparks.forEach((m,i)=>{let b=t-burst;m.visible=b<2;if(m.visible)m.position.set(4*b*sin(i*7),8+b*(3+2*cos(i))-3*b*b,4*b*cos(i*7))})
 dust.material.size=.34*Math.min(1.48,Math.max(1,.72*H/W));dust.visible=snow;if(!pause&&snow){for(let i=1;i<flakes.length;i+=3){flakes[i]-=dt*(1+i%7*.19);if(flakes[i]<0)flakes[i]+=16}geo.attributes.position.needsUpdate=true;dust.position.x=sin(t*.65)}
 for(let o of scenery){let {x,z}=o.position;o.visible=x*sin(yaw)+z*cos(yaw)<3||v>1.12}
-fly();surprise();snowPlay();liveBird(dt);photoFrame();bird.visible=bird.visible&&!flock.visible&&!greeting.visible;renderer.render(scene,cam);requestAnimationFrame(frame)}
+fly(elapsedFrame);surprise();snowPlay();liveBird(dt);photoFrame();bird.visible=bird.visible&&!flock.visible&&!greeting.visible;renderer.render(scene,cam);requestAnimationFrame(frame)}
 requestAnimationFrame(frame)
 
 
@@ -1377,7 +1406,9 @@ requestAnimationFrame(frame)
 
 
 
+
 </script></html>
+
 
 
 
