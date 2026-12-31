@@ -22,136 +22,78 @@
 // Pieter Robberechts <http://github.com/probberechts>
 
 /*exported searchFunc*/
-var searchFunc = function(path, searchId, contentId) {
+function searchFunc(path, inputId, resultId) {
+  const input = document.getElementById(inputId);
+  const result = document.getElementById(resultId);
+  const empty = document.querySelector('.search-no-result');
+  input.form.addEventListener('submit', event => event.preventDefault());
+  let index;
 
-  function stripHtml(html) {
-    html = html.replace(/<style([\s\S]*?)<\/style>/gi, "");
-    html = html.replace(/<script([\s\S]*?)<\/script>/gi, "");
-    html = html.replace(/<figure([\s\S]*?)<\/figure>/gi, "");
-    html = html.replace(/<\/div>/ig, "\n");
-    html = html.replace(/<\/li>/ig, "\n");
-    html = html.replace(/<li>/ig, "  *  ");
-    html = html.replace(/<\/ul>/ig, "\n");
-    html = html.replace(/<\/p>/ig, "\n");
-    html = html.replace(/<br\s*[\/]?>/gi, "\n");
-    html = html.replace(/<[^>]+>/ig, "");
-    return html;
-  }
+  function render() {
+    const terms = [...new Set(input.value.toLowerCase().trim().split(/\s+/).filter(Boolean))];
+    result.replaceChildren();
+    empty.style.display = 'none';
+    if (!terms.length || !index) return;
 
-  function getAllCombinations(keywords) {
-    var i, j, result = [];
-
-    for (i = 0; i < keywords.length; i++) {
-        for (j = i + 1; j < keywords.length + 1; j++) {
-            result.push(keywords.slice(i, j).join(" "));
-        }
+    const matches = [];
+    for (const post of index) {
+      const title = post.title.toLowerCase();
+      const meta = [...(post.tags || []), ...(post.categories || [])].join(' ').toLowerCase();
+      const body = post.content.toLowerCase();
+      let score = 0;
+      let pos = body.length;
+      for (const term of terms) {
+        const at = body.indexOf(term);
+        if (at >= 0) pos = Math.min(pos, at);
+        score += title.includes(term) ? 5 : meta.includes(term) ? 3 : at >= 0 ? 1 : 0;
+      }
+      if (score) matches.push({ post, score, start: pos === body.length ? 0 : Math.max(0, pos - 24) });
     }
-    return result;
-  }
-
-  $.ajax({
-    url: path,
-    dataType: "xml",
-    success: function(xmlResponse) {
-      // get the contents from search data
-      var datas = $("entry", xmlResponse).map(function() {
-        return {
-          title: $("title", this).text(),
-          content: $("content", this).text(),
-          url: $("link", this).attr("href")
-        };
-      }).get();
-
-      var $input = document.getElementById(searchId);
-      if (!$input) { return; }
-      var $resultContent = document.getElementById(contentId);
-
-      $input.addEventListener("input", function(){
-        var resultList = [];
-        var keywords = getAllCombinations(this.value.trim().toLowerCase().split(" "))
-          .sort(function(a,b) { return b.split(" ").length - a.split(" ").length; });
-        $resultContent.innerHTML = "";
-        if (this.value.trim().length <= 0) {
-          return;
-        }
-        // perform local searching
-        datas.forEach(function(data) {
-          var matches = 0;
-          if (!data.title || data.title.trim() === "") {
-            data.title = "Untitled";
-          }
-          var dataTitle = data.title.trim().toLowerCase();
-          var dataContent = stripHtml(data.content.trim());
-          var dataUrl = data.url;
-          var indexTitle = -1;
-          var indexContent = -1;
-          var firstOccur = -1;
-          // only match artiles with not empty contents
-          if (dataContent !== "") {
-            keywords.forEach(function(keyword) {
-              indexTitle = dataTitle.indexOf(keyword);
-              indexContent = dataContent.indexOf(keyword);
-
-              if( indexTitle >= 0 || indexContent >= 0 ){
-                matches += 1;
-                if (indexContent < 0) {
-                  indexContent = 0;
-                }
-                if (firstOccur < 0) {
-                  firstOccur = indexContent;
-                }
-              }
-            });
-          }
-          // show search results
-          if (matches > 0) {
-            var searchResult = {};
-            searchResult.rank = matches;
-            searchResult.str = "<li><a href='"+ dataUrl +"' class='search-result-title'>"+ dataTitle +"</a>";
-            if (firstOccur >= 0) {
-              // cut out 100 characters
-              var start = firstOccur - 20;
-              var end = firstOccur + 80;
-
-              if(start < 0){
-                start = 0;
-              }
-
-              if(start == 0){
-                end = 100;
-              }
-
-              if(end > dataContent.length){
-                end = dataContent.length;
-              }
-
-              var matchContent = dataContent.substr(start, end);
-
-              // highlight all keywords
-              var regS = new RegExp(keywords.join("|"), "gi");
-              matchContent = matchContent.replace(regS, function(keyword) {
-                return "<em class=\"search-keyword\">"+keyword+"</em>";
-              });
-
-              searchResult.str += "<p class=\"search-result\">" + matchContent +"...</p>";
-            }
-            searchResult.str += "</li>";
-            resultList.push(searchResult);
-          }
-        });
-		
-        if (resultList.length) {
-          resultList.sort(function(a, b) {
-              return b.rank - a.rank;
-          });
-          var result ="<ul class=\"search-result-list\">";
-          for (var i = 0; i < resultList.length; i++) {
-            result += resultList[i].str;
-          }
-          result += "</ul>";
-          $resultContent.innerHTML = result;
-        }
+    if (!matches.length) {
+      empty.style.display = 'block';
+      return;
+    }
+    const list = document.createElement('ul');
+    list.className = 'search-result-list';
+    const escaped = terms.map(t => t.replace(/[.*+?^$()|[\]\\]/g, '\\$&'));
+    const pattern = new RegExp('(' + escaped.join('|') + ')', 'gi');
+    function highlight(node, text) {
+      text.split(pattern).forEach((part, i) => {
+        if (i % 2 === 0) return node.append(part);
+        const mark = document.createElement('em');
+        mark.className = 'search-keyword';
+        mark.textContent = part;
+        node.append(mark);
       });
     }
-  });
-};
+    for (const {post, start} of matches.sort((a, b) => b.score - a.score)) {
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.className = 'search-result-title';
+      link.href = post.url;
+      highlight(link, post.title);
+      const excerpt = document.createElement('p');
+      excerpt.className = 'search-result';
+      highlight(excerpt, post.content.slice(start, start + 120));
+      item.append(link, excerpt);
+      list.append(item);
+    }
+    result.append(list);
+  }
+
+  async function load() {
+    try {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error(response.status);
+      index = await response.json();
+      render();
+    } catch {
+      result.textContent = '搜索索引加载失败，请重新聚焦搜索框重试。';
+      input.addEventListener('focus', load, {once: true});
+    }
+  }
+  input.addEventListener('input', render);
+  render();
+  if (document.activeElement === input) load();
+  else input.addEventListener('focus', load, {once: true});
+}
